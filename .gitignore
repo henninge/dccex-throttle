@@ -2,3 +2,4 @@ build/
 .cache/
 local.conf
 git-commit.conf
+.claude/settings.local.json

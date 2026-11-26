@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(task build)",
+      "Bash(task build-always)",
+      "Bash(west build:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)"
+    ],
+    "ask": [
+      "Bash(task flash)",
+      "Bash(west flash:*)"
+    ],
+    "deny": [
+      "Read(./local.conf)",
+      "Bash(cat local.conf)"
+    ]
+  }
+}
