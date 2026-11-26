@@ -98,12 +98,12 @@ static void btn_func_init_callback(void)
 	pin_mask |= BIT(buttons.green.pin);
 	pin_mask |= BIT(buttons.blue.pin);
 
-	gpio_pin_interrupt_configure_dt(&buttons.white_left, GPIO_INT_EDGE_FALLING);
-	gpio_pin_interrupt_configure_dt(&buttons.white_right, GPIO_INT_EDGE_FALLING);
-	gpio_pin_interrupt_configure_dt(&buttons.yellow, GPIO_INT_EDGE_FALLING);
-	gpio_pin_interrupt_configure_dt(&buttons.black, GPIO_INT_EDGE_FALLING);
-	gpio_pin_interrupt_configure_dt(&buttons.green, GPIO_INT_EDGE_FALLING);
-	gpio_pin_interrupt_configure_dt(&buttons.blue, GPIO_INT_EDGE_FALLING);
+	gpio_pin_interrupt_configure_dt(&buttons.white_left, GPIO_INT_EDGE_BOTH);
+	gpio_pin_interrupt_configure_dt(&buttons.white_right, GPIO_INT_EDGE_BOTH);
+	gpio_pin_interrupt_configure_dt(&buttons.yellow, GPIO_INT_EDGE_BOTH);
+	gpio_pin_interrupt_configure_dt(&buttons.black, GPIO_INT_EDGE_BOTH);
+	gpio_pin_interrupt_configure_dt(&buttons.green, GPIO_INT_EDGE_BOTH);
+	gpio_pin_interrupt_configure_dt(&buttons.blue, GPIO_INT_EDGE_BOTH);
 
 	gpio_init_callback(&buttons_func_cb_data, btn_func_pressed, pin_mask);
 	gpio_add_callback(buttons.white_left.port, &buttons_func_cb_data);
@@ -133,12 +133,11 @@ static void btn_ctrl_pressed(const struct device *dev, struct gpio_callback *cb,
 }
 
 void btn_func_handle(const char* name, const struct device *dev, uint32_t pins, gpio_pin_t pin) {
-	if (pins & BIT(pin))
+	if (pins & BIT(pin) && debounce(pin))
 	{
 		int val = gpio_pin_get(dev, pin);
-		LOG_DBG("%s button pressed, val= %d", name, val);
+		LOG_INF("%s button pressed, val= %d", name, val);
 	}
-
 }
 
 static void btn_func_pressed(const struct device *dev, struct gpio_callback *cb, uint32_t pins)

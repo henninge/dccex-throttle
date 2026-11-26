@@ -86,12 +86,10 @@ void send_velocity(Velocity *current_v) {
 }
 
 bool wait_velocity_change(Velocity *velocity, k_timeout_t timeout) {
-//	printk(" waiting state_changed\n");
 	int result = k_msgq_get(&state_changed, velocity, timeout);
 	bool has_changed = result == 0;
-//	printk("state_changed: %d (%d)\n",has_changed, result);
 	return has_changed;
-};
+}
 
 void update_velocity_from_message(Velocity *velocity, struct message msg) {
 	velocity->stop = false;

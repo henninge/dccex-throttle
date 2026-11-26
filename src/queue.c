@@ -49,6 +49,22 @@ void queue_send_stop() {
 	queue_send_first(&stop_msg);
 }
 
+void queue_send_function_on(uint8_t fn) {
+	struct message fn_msg = {
+		.type = MSG_FUNC_ON,
+		.value = fn
+	};
+	queue_send_first(&fn_msg);
+}
+
+void queue_send_function_off(uint8_t fn) {
+	struct message fn_msg = {
+		.type = MSG_FUNC_OFF,
+		.value = fn
+	};
+	queue_send_first(&fn_msg);
+}
+
 struct message queue_wait_receive() {
 	struct message received_msg;
 	int err;
@@ -66,6 +82,10 @@ int sprintf_message(char* buf, struct message msg) {
 		return sprintf(buf, "Direction %s", msg.value == DIR_FORWARD ? "Forward" : "Backward");
 	case MSG_STOP:
 		return sprintf(buf, "Stop");
+	case MSG_FUNC_ON:
+		return sprintf(buf, "Function On %d", msg.value);
+	case MSG_FUNC_OFF:
+		return sprintf(buf, "Function Off %d", msg.value);
 	default:
 		return 0;
 	}
