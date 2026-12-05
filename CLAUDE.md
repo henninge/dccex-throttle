@@ -8,7 +8,7 @@ This is the author's first Zephyr project. When you change code, explain the Zep
 
 Tasks are defined in `Taskfile.yaml` (go-task):
 
-- `task build`: writes `git-commit.conf`, then runs `west build -p auto -b rpi_pico2/rp2350a/m33/w --extra-conf local.conf --extra-conf git-commit.conf .`
+- `task build`: writes `git-commit.conf`, then runs `west build -p auto -b rpi_pico2/rp2350a/m33/w --extra-conf local.conf --extra-conf git-commit.conf . -- -DUSER_CACHE_DIR=<project>/.cache/zephyr`. The `west` commands prepend `~/workspace/.venv/bin` to `PATH` themselves, so the venv doesn't need to be activated.
 - `task build-always`: the same build with a pristine build directory.
 - `task flash`: `west flash -r uf2`. Only run it when the user asks, because a Pico has to be attached.
 - `task console`: opens minicom on `/dev/ttyACM0` at 115200 baud.

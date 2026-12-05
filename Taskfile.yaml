@@ -4,8 +4,14 @@ env:
   MINICOM: "-D /dev/ttyACM0 -b 115200 --ansi --term=ansi"
 
 vars:
+  # Zephyr venv holding west. Prepended to PATH per command because Task v3
+  # does not let a Taskfile `env:` override an existing OS variable like PATH.
+  WEST: 'PATH="{{.HOME}}/workspace/.venv/bin:$PATH" west'
   BOARD: rpi_pico2/rp2350a/m33/w
   EXTRA_CONF: "--extra-conf local.conf --extra-conf git-commit.conf"
+  # Keep Zephyr's toolchain cache inside the project (.cache/ is gitignored)
+  # instead of ~/.cache/zephyr, so builds also work inside the nono sandbox.
+  CMAKE_ARGS: "-- -DUSER_CACHE_DIR={{.ROOT_DIR}}/.cache/zephyr"
   COMMIT_HASH:
     sh: git rev-parse --short HEAD
 
@@ -15,14 +21,14 @@ tasks:
 
   build:
     deps: [git-commit]
-    cmd: west build -p auto -b {{.BOARD}} {{.EXTRA_CONF}} .
+    cmd: "{{.WEST}} build -p auto -b {{.BOARD}} {{.EXTRA_CONF}} . {{.CMAKE_ARGS}}"
 
   build-always:
     deps: [git-commit]
-    cmd: west build -p always -b {{.BOARD}} {{.EXTRA_CONF}} .
+    cmd: "{{.WEST}} build -p always -b {{.BOARD}} {{.EXTRA_CONF}} . {{.CMAKE_ARGS}}"
 
   flash:
-    cmd: west flash -r uf2
+    cmd: "{{.WEST}} flash -r uf2"
 
   console:
     cmd: minicom
