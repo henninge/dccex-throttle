@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <string.h>
 #include <sys/types.h>
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
@@ -135,6 +136,9 @@ static void dcc_recv_thread_entry(void *arg1, void *arg2, void *arg3)
 	char answer[101];
 	while (1) {
 		int ret = recv_answer(conn, answer);
+		if (ret > 0 && strstr(answer, "<X>") != NULL) {
+			LOG_ERR("DCC-EX rejected a command (<X>)");
+		}
 		if(ret > 0 && dcc_decode_answer(answer, &current)) {
 			LOG_INF("speed: %d, direction: %d ", current.speed, current.direction);
 		}

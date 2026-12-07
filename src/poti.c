@@ -28,8 +28,6 @@ LOG_MODULE_REGISTER(POTI);
 
 #define POTI_THREAD_STACK_SIZE 1024
 
-#define POTI_RANGE (CONFIG_POTI_MAX - CONFIG_POTI_MIN)
-
 static const struct adc_dt_spec adc_poti = ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 0);
 
 static uint16_t samples[CONFIG_POTI_SAMPLES];
@@ -43,9 +41,17 @@ static struct adc_sequence sequence = {
 	.options = &options,
 };
 
-uint16_t calc_avg(uint16_t *samples);
-int32_t convert_to_speed(int32_t raw_val);
-bool has_speed_changed(int32_t speed);
+/* Raw values beyond these limits count as full speed / speed 0. The poti is
+ * connected backwards, so a low raw value means high speed. */
+#define POTI_FULL_SPEED_RAW (CONFIG_POTI_MIN + CONFIG_POTI_DEADZONE)
+#define POTI_ZERO_SPEED_RAW (CONFIG_POTI_MAX - CONFIG_POTI_DEADZONE)
+
+BUILD_ASSERT(POTI_ZERO_SPEED_RAW > POTI_FULL_SPEED_RAW,
+	"POTI_DEADZONE is too large for the range POTI_MIN..POTI_MAX");
+
+static uint16_t calc_avg(uint16_t *samples);
+static int32_t convert_to_speed(int32_t raw_val);
+static bool has_speed_changed(int32_t speed, int32_t raw_val);
 static int32_t poti_read(const struct adc_dt_spec *adc_poti);
 static void poti_handle(int32_t value);
 static void poti_poll_loop();
@@ -90,9 +96,11 @@ static void poti_poll_loop() {
 		value = poti_read(&adc_poti);
 		if (value < 0) {
 			LOG_WRN("Could not read (%d)", value);
-			continue;
+		} else {
+			poti_handle(value);
 		}
-		poti_handle(value);
+		/* Always sleep: this is a cooperative thread, so without a sleep a
+		 * failing ADC would block every other thread. */
 		k_sleep(K_MSEC(CONFIG_POTI_POLL_MSEC));
 	}
 }
@@ -107,7 +115,7 @@ static int32_t poti_read(const struct adc_dt_spec *adc_poti) {
 	return calc_avg(samples);
 }
 
-uint16_t calc_avg(uint16_t *samples) {
+static uint16_t calc_avg(uint16_t *samples) {
 	uint32_t sum = 0;
 	for (int i = 0; i < CONFIG_POTI_SAMPLES; i++) {
 		sum += samples[i];
@@ -116,32 +124,38 @@ uint16_t calc_avg(uint16_t *samples) {
 }
 
 static int32_t last_sent_speed;
+static int32_t last_sent_raw;
 
-static void poti_handle(int32_t value) {
-	int32_t speed = convert_to_speed(value);
-	if (has_speed_changed(speed)) {
+static void poti_handle(int32_t raw_val) {
+	int32_t speed = convert_to_speed(raw_val);
+	if (has_speed_changed(speed, raw_val)) {
+		LOG_INF("raw=%d speed=%d", raw_val, speed);
 		queue_send_speed(speed);
 		last_sent_speed = speed;
+		last_sent_raw = raw_val;
 	}
 }
 
-bool has_speed_changed(int32_t speed) {
-	return speed != last_sent_speed && (
-		speed == 0 || speed >= 127 || abs(speed-last_sent_speed) > 2
-	);
+/* Hysteresis on the raw value filters ADC jitter. Speed 0 and full speed are
+ * always sent, so the ends of the lever are reached reliably. */
+static bool has_speed_changed(int32_t speed, int32_t raw_val) {
+	if (speed == last_sent_speed) {
+		return false;
+	}
+	if (speed == 0 || speed == SPEED_MAX) {
+		return true;
+	}
+	return abs(raw_val - last_sent_raw) >= CONFIG_POTI_HYSTERESIS;
 }
 
-int32_t convert_to_speed(int32_t raw_val) {
-	if (raw_val < CONFIG_POTI_MIN) {
-		raw_val = 0;
-	} else if (raw_val >= CONFIG_POTI_MAX) {
-		raw_val = POTI_RANGE;
-	} else {
-		raw_val -= CONFIG_POTI_MIN;
+static int32_t convert_to_speed(int32_t raw_val) {
+	if (raw_val >= POTI_ZERO_SPEED_RAW) {
+		return 0;
 	}
-
-	// The poti was connected backwards.
-	double ratio = 1.0 - ((double)raw_val)/POTI_RANGE;
-
-	return (int32_t)(ratio * 127.0);
+	if (raw_val <= POTI_FULL_SPEED_RAW) {
+		return SPEED_MAX;
+	}
+	/* Linear in between, integer maths, inverted because of the wiring. */
+	return SPEED_MAX * (POTI_ZERO_SPEED_RAW - raw_val)
+		/ (POTI_ZERO_SPEED_RAW - POTI_FULL_SPEED_RAW);
 }

@@ -7,16 +7,30 @@ config POTI_SAMPLES
 	default 10
 
 config POTI_MIN
-	int "The mnimum raw adc value where speed = 127 (range 0-4095)."
+	int "Raw ADC value with the lever at the top (full speed), range 0-4095."
 	default 2600
 
 config POTI_MAX
-	int "The maximum raw adc value where speed = 0 (range 0-4095)."
+	int "Raw ADC value with the lever at the bottom (speed 0), range 0-4095."
 	default 2830
+
+config POTI_DEADZONE
+	int "Raw ADC counts at each end of the range that count as speed 0 or full speed."
+	default 15
+	help
+	  Makes sure the lever reliably reaches speed 0 at the bottom (needed to
+	  release an emergency stop) and full speed at the top, despite noise.
+
+config POTI_HYSTERESIS
+	int "Minimum change in raw ADC counts before a new speed is sent."
+	default 4
+	help
+	  Filters out ADC jitter. The ends of the range (speed 0 and full speed)
+	  are always sent regardless of this value.
 
 config POTI_POLL_MSEC
 	int "The polling interval in milliseconds."
-	default 500
+	default 50
 
 config WIFI_SSID
 	string "The SSID of the DCC-EX wifi to connect to."

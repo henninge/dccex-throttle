@@ -13,6 +13,10 @@
 #define DIR_FORWARD ((int16_t)1)
 #define DIR_BACKWARD ((int16_t)0)
 
+/* Highest speed for the DCC-EX <t> command. DCC-EX accepts 0-126 and
+ * answers 127 with <X> (rejected), even though its docs say 0-127. */
+#define SPEED_MAX 126
+
 struct message {
 	int16_t type;
 	int16_t value;
