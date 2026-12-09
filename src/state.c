@@ -10,36 +10,30 @@ LOG_MODULE_REGISTER(STATE);
 
 #define STATE_THREAD_STACK_SIZE 1024
 
+/*
+ * Two states:
+ *   driving: the lever speed and the selected direction are sent as they change.
+ *   stopped: an emergency stop is latched. Lever moves are remembered but not
+ *            sent. Pressing a direction button releases the stop, and the loco
+ *            takes the current lever speed in that direction.
+ * The throttle boots into stopped, so the loco never starts on its own at
+ * power-on, even if the lever is up.
+ */
 enum state {
-	halted_fwd,
-	halted_bwd,
 	driving,
-	reverting,
-	stopping,
 	stopped,
 };
 
-const char* state_strings[] = {
-	"Halted Forward",
-	"Halted Backward",
+static const char *state_strings[] = {
 	"Driving",
-	"Reverting",
-	"Stopping",
 	"Stopped",
 };
 
 K_MSGQ_DEFINE(state_changed, sizeof(Velocity), 20, 1);
 
-Velocity dcc_velocity = {
-	.speed = 0,
-	.direction = DIR_FORWARD,
-	.stop = true,
-};
-
-static void update_velocity_from_message(Velocity *velocity, struct message msg);
 static void desired_state_thread_entry(void *arg1, void *arg2, void *arg3);
-static bool step_state(enum state *state, Velocity new_v);
-static void send_velocity(Velocity *current_v);
+static bool handle_message(enum state *state, Velocity *velocity, struct message msg);
+static void send_velocity(Velocity *velocity);
 
 K_THREAD_DEFINE(desired_state_thread, STATE_THREAD_STACK_SIZE,
 				desired_state_thread_entry, NULL, NULL, NULL,
@@ -53,33 +47,26 @@ static void log_message(struct message msg){
 }
 
 static void desired_state_thread_entry(void *arg1, void *arg2, void *arg3) {
-	enum state current_state = halted_fwd;
-	struct message msg;
-	Velocity desired_velocity = dcc_velocity;
-	send_velocity(&dcc_velocity);
+	enum state current_state = stopped;
+	Velocity velocity = {
+		.speed = 0,
+		.direction = DIR_FORWARD,
+		.stop = true,
+	};
+	send_velocity(&velocity);
 	while(1) {
-		msg = queue_wait_receive();
+		struct message msg = queue_wait_receive();
 		log_message(msg);
-		update_velocity_from_message(&desired_velocity, msg);
-		if(step_state(&current_state, desired_velocity)){
-			LOG_INF("New state (speed): %s (%d)", state_strings[current_state], dcc_velocity.speed);
-			send_velocity(&dcc_velocity);
+		if(handle_message(&current_state, &velocity, msg)){
+			LOG_INF("State: %s, speed %d, direction %d",
+				state_strings[current_state], velocity.speed, velocity.direction);
+			send_velocity(&velocity);
 		}
-		k_yield();
 	}
 }
 
-void send_velocity_zero() {
-	Velocity zero_v = {
-		.speed = 0,
-		.direction = dcc_velocity.direction,
-		.stop = false,
-	};
-	send_velocity(&zero_v);
-}
-
-void send_velocity(Velocity *current_v) {
-	while (k_msgq_put(&state_changed, current_v, K_NO_WAIT) != 0) {
+static void send_velocity(Velocity *velocity) {
+	while (k_msgq_put(&state_changed, velocity, K_NO_WAIT) != 0) {
 		/* message queue is full: purge old data & try again */
 		k_msgq_purge(&state_changed);
 	}
@@ -91,99 +78,34 @@ bool wait_velocity_change(Velocity *velocity, k_timeout_t timeout) {
 	return has_changed;
 }
 
-void update_velocity_from_message(Velocity *velocity, struct message msg) {
-	velocity->stop = false;
+/* Applies one input message. velocity always holds the current lever speed
+ * and selected direction; velocity->stop mirrors the stopped state.
+ * Returns true if the result has to be published to the DCC send thread. */
+static bool handle_message(enum state *state, Velocity *velocity, struct message msg) {
 	switch(msg.type) {
-	case MSG_SPEED:
+	case MSG_SPEED: {
+		bool changed = velocity->speed != msg.value;
 		velocity->speed = msg.value;
-		break;
-	case MSG_DIRECTION:
+		/* While stopped, only remember the lever position. */
+		return *state == driving && changed;
+	}
+	case MSG_DIRECTION: {
+		bool changed = velocity->direction != msg.value;
 		velocity->direction = msg.value;
-		break;
+		if (*state == stopped) {
+			*state = driving;
+			velocity->stop = false;
+			return true;
+		}
+		return changed;
+	}
 	case MSG_STOP:
+		/* Always publish, so pressing stop again re-sends the stop. */
+		*state = stopped;
 		velocity->stop = true;
-		break;
+		return true;
+	default:
+		/* Function messages are not handled here. */
+		return false;
 	}
-}
-
-#define get_halted_state(v) (v.direction == DIR_FORWARD ? halted_fwd : halted_bwd)
-
-typedef enum state (*StepFunction)(Velocity new_v);
-
-enum state step_state_halted(Velocity new_v) {
-	dcc_velocity.speed = 0;
-	dcc_velocity.direction = new_v.direction;
-	if (new_v.stop) {
-		// Allows emergency stop while loco is still decelerating.
-		dcc_velocity.stop = true;
-		// Trigger a return to halted.
-		queue_send_speed(0);
-		return stopped;
-	}
-	if (new_v.speed > 0) {
-		dcc_velocity.speed = new_v.speed;
-		return driving;
-	}
-	return get_halted_state(new_v);
-}
-
-enum state step_state_driving(Velocity new_v) {
-	dcc_velocity.speed = new_v.speed;
-	if (new_v.stop) {
-		dcc_velocity.stop = true;
-		dcc_velocity.speed = 0;
-		return stopping;
-	}
-	if (new_v.speed == 0) {
-		return get_halted_state(new_v);
-	}
-	if (dcc_velocity.direction != new_v.direction) {
-		dcc_velocity.speed = 0;
-		dcc_velocity.direction = new_v.direction;
-		return reverting;
-	}
-	return driving;
-}
-
-enum state step_state_reverting(Velocity new_v) {
-	dcc_velocity.speed = 0;
-	if (new_v.stop) {
-		dcc_velocity.stop = true;
-		return stopping;
-	}
-	if (new_v.speed == 0) {
-		dcc_velocity.direction = new_v.direction;
-		return get_halted_state(new_v);
-	}
-	return reverting;
-}
-
-enum state step_state_stopping(Velocity new_v) {
-	dcc_velocity.stop = false;
-	dcc_velocity.speed = 0;
-	if (new_v.speed == 0) {
-		dcc_velocity.direction = new_v.direction;
-		return get_halted_state(new_v);
-	}
-	return stopping;
-}
-
-StepFunction steps[] = {
-	step_state_halted,
-	step_state_halted,
-	step_state_driving,
-	step_state_reverting,
-	step_state_stopping,
-	step_state_stopping,
-};
-
-bool step_state(enum state *state, Velocity new_v) {
-	bool has_speed_changed = new_v.speed != dcc_velocity.speed;
-	dcc_velocity.stop = false;
-
-	enum state new_state = steps[*state](new_v);
-	bool has_state_changed = new_state != *state;
-	*state = new_state;
-
-	return *state == driving ? has_speed_changed : has_state_changed;
 }

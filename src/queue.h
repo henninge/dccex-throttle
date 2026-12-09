@@ -28,7 +28,6 @@ extern void queue_send_stop();
 extern void queue_send_function_on(uint8_t fn);
 extern void queue_send_function_on(uint8_t fn);
 extern struct message queue_wait_receive();
-extern void send_velocity_zero();
 extern int sprintf_message(char *buf, struct message msg);
 
 #endif
